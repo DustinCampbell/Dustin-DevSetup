@@ -1,6 +1,12 @@
 Describe "Set-WindowsTerminalSettings.ps1" {
     BeforeAll {
         $scriptUnderTest = Join-Path $PSScriptRoot "Set-WindowsTerminalSettings.ps1"
+        $currentBindings = @'
+"actions": [
+    { "command": "unbound", "keys": "ctrl+v" },
+    { "command": "paste", "keys": "ctrl+shift+v" }
+]
+'@
 
         function Write-Utf8TestFile {
             param(
@@ -68,7 +74,7 @@ Describe "Set-WindowsTerminalSettings.ps1" {
         $settingsPath = Join-Path $testRoot "settings.json"
     }
 
-    It "creates a missing settings file with documented bindings" {
+    It "creates a missing settings file with the default font and documented bindings" {
         $result = Invoke-SettingsUpdater -Path $settingsPath
 
         $result.Count | Should -Be 1
@@ -77,18 +83,18 @@ Describe "Set-WindowsTerminalSettings.ps1" {
         Test-Path -LiteralPath $settingsPath -PathType Leaf | Should -BeTrue
 
         $content = [System.IO.File]::ReadAllText($settingsPath)
+        ($content | ConvertFrom-Json).profiles.defaults.font.face | Should -BeExactly "FiraMono Nerd Font"
         $content | Should -Match '"command": "unbound"'
         $content | Should -Match '"keys": "ctrl\+v"'
         $content | Should -Match '"command": "paste"'
         $content | Should -Match '"keys": "ctrl\+shift\+v"'
         $content | Should -Match ([regex]::Escape("// Let PSReadLine handle Ctrl+V so multiline input remains editable."))
         $content | Should -Match ([regex]::Escape("// Keep Ctrl+Shift+V as Windows Terminal's direct paste shortcut."))
+        (Invoke-SettingsUpdater -Path $settingsPath -Check)[0].State | Should -Be "Current"
     }
 
     It "preserves comments and unrelated machine-specific settings" {
         $preservedBlock = @'
-    "profiles":
-    {
         /* Keep this machine-specific profile exactly as written. */
         "list":
         [
@@ -97,13 +103,15 @@ Describe "Set-WindowsTerminalSettings.ps1" {
                 "commandline": "C:\\Tools\\MachineShell.exe",
             },
         ],
-    },
 '@
         $content = @"
 {
     // Keep this root comment.
     "warning.multiLinePaste": "always",
+    "profiles":
+    {
 $preservedBlock
+    },
 }
 "@
         Write-Utf8TestFile -Path $settingsPath -Content $content
@@ -114,6 +122,129 @@ $preservedBlock
         $updated | Should -Match ([regex]::Escape("// Keep this root comment."))
         $updated.Contains($preservedBlock) | Should -BeTrue
         $updated | Should -Match ([regex]::Escape('"warning.multiLinePaste": "always"'))
+    }
+
+    It "adds the default font when <Name> is missing without changing current bindings" -TestCases @(
+        @{ Name = "profiles"; ProfileSettings = "" },
+        @{ Name = "defaults"; ProfileSettings = '"profiles": { "list": [] },' },
+        @{ Name = "font"; ProfileSettings = '"profiles": { "defaults": { "padding": "8" } },' },
+        @{ Name = "face"; ProfileSettings = '"profiles": { "defaults": { "font": { "size": 12 } } },' },
+        @{ Name = "face in an empty font object"; ProfileSettings = '"profiles": { "defaults": { "font": {} } },' }
+    ) {
+        param($Name, $ProfileSettings)
+
+        $content = "{ $ProfileSettings $currentBindings }"
+        Write-Utf8TestFile -Path $settingsPath -Content $content
+
+        $check = Invoke-SettingsUpdater -Path $settingsPath -Check
+        $check[0].State | Should -Be "Missing"
+        $check[0].Changed | Should -BeFalse
+        [System.IO.File]::ReadAllText($settingsPath) | Should -BeExactly $content
+
+        $result = Invoke-SettingsUpdater -Path $settingsPath
+        $updated = [System.IO.File]::ReadAllText($settingsPath)
+
+        $result[0].State | Should -Be "Missing"
+        ($updated | ConvertFrom-Json).profiles.defaults.font.face | Should -BeExactly "FiraMono Nerd Font"
+        $updated.Contains($currentBindings) | Should -BeTrue
+        (Invoke-SettingsUpdater -Path $settingsPath -Check)[0].State | Should -Be "Current"
+    }
+
+    It "replaces only the conflicting default font face with a backup" {
+        $fontBlock = @'
+    "profiles": {
+        "defaults": {
+            "font": {
+                // Keep this font comment.
+                "face": "Consolas",
+                "size": 13,
+                "weight": "semi-bold",
+            },
+            "padding": "8",
+        },
+        "list": [
+            { "name": "Custom font", "font": { "face": "Cascadia Code", "size": 11 } },
+        ],
+    },
+'@
+        $content = "{$([Environment]::NewLine)$fontBlock$([Environment]::NewLine)$currentBindings }"
+        Write-Utf8TestFile -Path $settingsPath -Content $content
+
+        (Invoke-SettingsUpdater -Path $settingsPath -Check)[0].State | Should -Be "Conflict"
+        { Invoke-SettingsUpdater -Path $settingsPath } | Should -Throw "*Re-run with -Replace*"
+        [System.IO.File]::ReadAllText($settingsPath) | Should -BeExactly $content
+        (Get-SettingsBackups -Path $settingsPath).Count | Should -Be 0
+
+        $result = Invoke-SettingsUpdater -Path $settingsPath -Replace
+        $updated = [System.IO.File]::ReadAllText($settingsPath)
+
+        $result[0].State | Should -Be "Conflict"
+        $updated | Should -BeExactly $content.Replace('"Consolas"', '"FiraMono Nerd Font"')
+        [System.IO.File]::ReadAllText($result[0].BackupPath) | Should -BeExactly $content
+        (Invoke-SettingsUpdater -Path $settingsPath -Check)[0].State | Should -Be "Current"
+    }
+
+    It "preserves nested comments, trailing commas, and indentation when adding a font face" {
+        $content = @"
+{
+  "profiles": {
+    "defaults": {
+      "font": {
+        "size": 14
+        // Keep this trailing font comment.
+      },
+    },
+  },
+  $currentBindings
+}
+"@
+        Write-Utf8TestFile -Path $settingsPath -Content $content
+
+        Invoke-SettingsUpdater -Path $settingsPath | Out-Null
+        $updated = [System.IO.File]::ReadAllText($settingsPath)
+        $font = ($updated | ConvertFrom-Json).profiles.defaults.font
+
+        $font.face | Should -BeExactly "FiraMono Nerd Font"
+        $font.size | Should -Be 14
+        $updated | Should -Match ([regex]::Escape("// Keep this trailing font comment."))
+        $updated | Should -Match '(?m)^        "face": "FiraMono Nerd Font"'
+        (Invoke-SettingsUpdater -Path $settingsPath -Check)[0].State | Should -Be "Current"
+    }
+
+    It "previews a conflicting default font without writing or creating a backup" {
+        $content = "{ `"profiles`": { `"defaults`": { `"font`": { `"face`": `"Consolas`" } } }, $currentBindings }"
+        Write-Utf8TestFile -Path $settingsPath -Content $content
+        $preview = @()
+
+        $result = @(
+            & $scriptUnderTest -SettingsPath $settingsPath -Replace -PassThru -WhatIf -InformationVariable +preview
+        )
+        $previewText = @($preview | ForEach-Object { [string]$_.MessageData }) -join "`n"
+
+        $result[0].State | Should -Be "Conflict"
+        $result[0].Changed | Should -BeFalse
+        $previewText | Should -Match '(?m)^-.*"Consolas"'
+        $previewText | Should -Match '(?m)^\+.*"FiraMono Nerd Font"'
+        [System.IO.File]::ReadAllText($settingsPath) | Should -BeExactly $content
+        (Get-SettingsBackups -Path $settingsPath).Count | Should -Be 0
+    }
+
+    It "rejects ambiguous or non-object font paths: <Name>" -TestCases @(
+        @{ Name = "duplicate profiles"; Content = '{ "profiles": {}, "profiles": {} }' },
+        @{ Name = "duplicate defaults"; Content = '{ "profiles": { "defaults": {}, "defaults": {} } }' },
+        @{ Name = "duplicate font"; Content = '{ "profiles": { "defaults": { "font": {}, "font": {} } } }' },
+        @{ Name = "duplicate face"; Content = '{ "profiles": { "defaults": { "font": { "face": "A", "face": "B" } } } }' },
+        @{ Name = "non-object profiles"; Content = '{ "profiles": [] }' },
+        @{ Name = "non-object defaults"; Content = '{ "profiles": { "defaults": null } }' },
+        @{ Name = "non-object font"; Content = '{ "profiles": { "defaults": { "font": "Consolas" } } }' }
+    ) {
+        param($Name, $Content)
+
+        Write-Utf8TestFile -Path $settingsPath -Content $Content
+
+        { Invoke-SettingsUpdater -Path $settingsPath -Replace } | Should -Throw
+        [System.IO.File]::ReadAllText($settingsPath) | Should -BeExactly $Content
+        (Get-SettingsBackups -Path $settingsPath).Count | Should -Be 0
     }
 
     It "preserves comments and trailing commas while removing one chord from a key array" {
@@ -227,6 +358,7 @@ $preservedBlock
     It "recognizes current modern ID-based keybindings without rewriting them" {
         $content = @'
 {
+    "profiles": { "defaults": { "font": { "face": "FiraMono Nerd Font" } } },
     "actions": [],
     "keybindings":
     [
@@ -252,6 +384,7 @@ $preservedBlock
     It "resolves custom action IDs used by modern keybindings" {
         $content = @'
 {
+    "profiles": { "defaults": { "font": { "face": "FiraMono Nerd Font" } } },
     "actions":
     [
         {
@@ -311,6 +444,7 @@ $preservedBlock
     It "recognizes chord casing and modifier ordering" {
         $content = @'
 {
+    "profiles": { "defaults": { "font": { "face": "FiraMono Nerd Font" } } },
     "actions":
     [
         {
@@ -392,6 +526,7 @@ $preservedBlock
         $previewText | Should -Match ([regex]::Escape("+++ b/$($settingsPath.Replace('\', '/'))"))
         $previewText | Should -Match '\+\s+"command": "unbound"'
         $previewText | Should -Match '\+\s+"command": "paste"'
+        $previewText | Should -Match '\+\s+"face": "FiraMono Nerd Font"'
         [System.IO.File]::ReadAllText($settingsPath) | Should -BeExactly $content
         (Get-SettingsBackups -Path $settingsPath).Count | Should -Be 0
     }

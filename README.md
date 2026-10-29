@@ -29,7 +29,7 @@ It installs:
 - FiraCode and FiraMono Nerd Fonts for the current user
 
 Use `-SkipFonts` to omit fonts, `-Mode Copy` when symbolic links are unavailable, or `-Replace` to
-back up and replace conflicting dotfiles or Windows Terminal keybindings.
+back up and replace conflicting dotfiles or Windows Terminal font and keybindings.
 
 ### macOS
 
@@ -98,8 +98,8 @@ GitHub Copilot CLI requires an active Copilot subscription. On first launch, run
 complete the authentication flow.
 
 For editors such as Visual Studio, Visual Studio Code, or Rider, use **FiraCode Nerd Font**. For
-terminals, use **FiraMono Nerd Font**. Application themes remain manual;
-[Dracula](https://draculatheme.com/) is the preferred theme where available.
+terminals, use **FiraMono Nerd Font** (configured automatically for Windows Terminal). Application
+themes remain manual; [Dracula](https://draculatheme.com/) is the preferred theme where available.
 
 ## Dotfiles
 
@@ -136,12 +136,13 @@ The installer places a regular loader at `$PROFILE.CurrentUserAllHosts` that loa
 `~\.config\devsetup\profile.ps1`. This avoids placing an unsupported symbolic link in a
 OneDrive-managed Documents folder while keeping the full profile canonical in this repository.
 
-The installer also calls `scripts\Set-WindowsTerminalSettings.ps1` to configure multiline paste.
-Windows Terminal's complete `settings.json` remains user-owned so each machine can retain its own
-profiles and other local settings. The updater tokenizes the JSONC source and changes only the
-managed keybindings, preserving existing comments, formatting, property order, and trailing
-commas. Conflicting explicit bindings require `-Replace` and the existing file is backed up before
-it is changed.
+The installer also calls `scripts\Set-WindowsTerminalSettings.ps1` to configure the default font and
+multiline paste. Windows Terminal's complete `settings.json` remains user-owned so each machine can
+retain its own profiles and other local settings. The updater tokenizes the JSONC source and changes
+only the managed font and keybindings, preserving existing comments, formatting, property order, and trailing
+commas. It sets `profiles.defaults.font.face` to **FiraMono Nerd Font**, leaving other font settings
+and explicit per-profile font choices untouched. A conflicting default font face or explicit
+binding requires `-Replace`, and the existing file is backed up before it is changed.
 
 Run the Terminal updater independently when needed:
 
@@ -279,8 +280,8 @@ Use Windows Terminal. Themes from
 **Dark Pastel** is the preferred option.
 
 Windows Terminal fragments cannot define keybindings, so the multiline-paste bindings must be
-stored in the root `settings.json`. The repository deliberately manages only those bindings rather
-than the complete file. See Microsoft's
+stored in the root `settings.json`. The repository deliberately manages only the default font face
+and those bindings rather than the complete file. See Microsoft's
 [JSON fragment documentation](https://learn.microsoft.com/windows/terminal/json-fragment-extensions)
 and the Windows Terminal
 [keybinding limitation](https://github.com/microsoft/terminal/issues/17240).

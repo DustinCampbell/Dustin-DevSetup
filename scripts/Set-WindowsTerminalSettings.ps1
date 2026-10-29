@@ -1,12 +1,15 @@
 <#
 .SYNOPSIS
-Configures the managed Windows Terminal keybindings without replacing the user's settings.
+Configures the managed Windows Terminal font and keybindings without replacing the user's settings.
 
 .DESCRIPTION
 Locates the settings.json files for installed Windows Terminal channels and ensures that Ctrl+V is
 unbound from Windows Terminal while Ctrl+Shift+V remains bound to Terminal's immediate paste
 action. This lets Ctrl+V reach PSReadLine, whose Paste handler inserts an entire multiline clipboard
 block into the editable command buffer and waits for Enter.
+
+Sets profiles.defaults.font.face to FiraMono Nerd Font without changing explicit per-profile fonts
+or other font settings.
 
 Windows Terminal settings files use JSON with comments and trailing commas (JSONC). This script
 tokenizes the existing source and applies narrow text edits instead of deserializing and
@@ -22,7 +25,7 @@ Windows Terminal JSON fragments are intentionally insufficient for this change:
   user keyboard shortcuts.
 - Profile defaults, themes, and general root settings are not loaded from fragments.
 
-Consequently, the Ctrl+V bindings must be written to the root settings.json file. See:
+Consequently, the default font and Ctrl+V bindings must be written to the root settings.json file. See:
 
 https://learn.microsoft.com/windows/terminal/json-fragment-extensions
 https://github.com/microsoft/terminal/issues/17240
@@ -43,12 +46,12 @@ Updates every discovered Windows Terminal settings file. When no settings file e
 one for every installed channel that can be discovered.
 
 .PARAMETER Replace
-Allows existing explicit Ctrl+V or Ctrl+Shift+V bindings to be unbound and replaced. Missing
-bindings are added without this switch. Every changed existing settings file is backed up before it
-is replaced.
+Allows existing explicit Ctrl+V or Ctrl+Shift+V bindings and the default font face to be replaced.
+Missing settings are added without this switch. Every changed existing settings file is backed up
+before it is replaced.
 
 .PARAMETER Check
-Reports whether each discovered settings file has the required bindings without making changes.
+Reports whether each discovered settings file has the required font and bindings without making changes.
 The script exits with code 1 when invoked directly and any settings file is missing or conflicting.
 
 .PARAMETER PassThru
@@ -68,7 +71,7 @@ Checks the discovered Windows Terminal settings files.
 .EXAMPLE
 pwsh -NoProfile -File .\scripts\Set-WindowsTerminalSettings.ps1 -Replace -WhatIf
 
-Previews changes required to replace conflicting keybindings.
+Previews changes required to replace the conflicting font or keybindings.
 
 .EXAMPLE
 pwsh -NoProfile -File .\scripts\Set-WindowsTerminalSettings.ps1 -Replace
@@ -100,6 +103,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+$managedFontFace = "FiraMono Nerd Font"
 $managedBindings = @(
     [pscustomobject]@{
         Chord = "ctrl+v"
@@ -1068,6 +1072,7 @@ function Add-ManagedActionsEdits {
         [object]$ActionsArray,
 
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [object[]]$BindingsToAdd,
 
         [Parameter(Mandatory)]
@@ -1163,6 +1168,113 @@ function Add-ManagedActionsEdits {
 
     $replacement = "$separator$NewLine$formattedActions$NewLine$propertyIndent"
     $Edits.Add((New-TextEdit -Start $whitespaceStart -Length ($arrayEndToken.Start - $whitespaceStart) -Replacement $replacement))
+}
+
+function Get-ManagedFontUpdate {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Text,
+
+        [Parameter(Mandatory)]
+        [object[]]$Tokens,
+
+        [Parameter(Mandatory)]
+        [object]$RootObject,
+
+        [Parameter(Mandatory)]
+        [string]$Path
+    )
+
+    $propertyNames = @("profiles", "defaults", "font", "face")
+    $object = $RootObject
+    $newLine = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $indentUnit = "    "
+    if ($RootObject.Properties.Count -gt 0) {
+        $candidateIndent = Get-LineIndent -Text $Text -Position $Tokens[$RootObject.Properties[0].NameTokenIndex].Start
+        if ($candidateIndent.Length -gt 0) {
+            $indentUnit = $candidateIndent
+        }
+    }
+
+    for ($depth = 0; $depth -lt $propertyNames.Count; $depth++) {
+        $name = $propertyNames[$depth]
+        $propertyPath = $propertyNames[0..$depth] -join "."
+        $properties = @($object.Properties | Where-Object { $_.Name -ceq $name })
+        if ($properties.Count -gt 1) {
+            throw "Multiple $propertyPath properties are not supported because their precedence is ambiguous: $Path"
+        }
+
+        if ($properties.Count -eq 0) {
+            $propertyIndent = $indentUnit * ($depth + 1)
+            if ($object.Properties.Count -gt 0) {
+                $candidateIndent = Get-LineIndent -Text $Text -Position $Tokens[$object.Properties[0].NameTokenIndex].Start
+                if ($candidateIndent.Length -gt 0) {
+                    $propertyIndent = $candidateIndent
+                }
+            }
+
+            $closingIndent = if ($propertyIndent.EndsWith($indentUnit)) {
+                $propertyIndent.Substring(0, $propertyIndent.Length - $indentUnit.Length)
+            }
+            else {
+                Get-LineIndent -Text $Text -Position $Tokens[$object.EndTokenIndex].Start
+            }
+            $propertyText = "$propertyIndent`"$name`": "
+            for ($index = $depth; $index -lt $propertyNames.Count - 1; $index++) {
+                $nestedIndent = $propertyIndent + ($indentUnit * ($index - $depth + 1))
+                $propertyText += "{$newLine$nestedIndent`"$($propertyNames[$index + 1])`": "
+            }
+            $propertyText += "`"$managedFontFace`""
+            for ($index = $propertyNames.Count - 2; $index -ge $depth; $index--) {
+                $nestedIndent = $propertyIndent + ($indentUnit * ($index - $depth))
+                $propertyText += "$newLine$nestedIndent}"
+            }
+
+            $edits = [System.Collections.Generic.List[object]]::new()
+            $endToken = $Tokens[$object.EndTokenIndex]
+            $whitespaceStart = Get-TrailingWhitespaceStart -Text $Text -Position $endToken.Start
+            $separator = ""
+            if ($object.Properties.Count -gt 0) {
+                $lastProperty = $object.Properties[-1]
+                if ($null -eq $lastProperty.CommaTokenIndex) {
+                    $lastValueToken = $Tokens[$lastProperty.ValueEndIndex]
+                    if ($lastValueToken.End -eq $whitespaceStart) {
+                        $separator = ","
+                    }
+                    else {
+                        $edits.Add((New-TextEdit -Start $lastValueToken.End -Length 0 -Replacement ","))
+                    }
+                }
+            }
+            $replacement = "$separator$newLine$propertyText$newLine$closingIndent"
+            $edits.Add((New-TextEdit -Start $whitespaceStart -Length ($endToken.Start - $whitespaceStart) -Replacement $replacement))
+            return [pscustomobject]@{
+                State = "Missing"
+                Text = Invoke-TextEdits -Text $Text -Edits @($edits)
+            }
+        }
+
+        $property = $properties[0]
+        $valueToken = $Tokens[$property.ValueStartIndex]
+        if ($depth -lt $propertyNames.Count - 1) {
+            if ($valueToken.Value -ne "{") {
+                throw "The $propertyPath property must be an object: $Path"
+            }
+            $object = Get-JsoncObjectProperties -Tokens $Tokens -ObjectStartIndex $property.ValueStartIndex
+            continue
+        }
+
+        if ($valueToken.Kind -eq "String" -and $valueToken.Value -ceq $managedFontFace) {
+            return [pscustomobject]@{ State = "Current"; Text = $Text }
+        }
+
+        $endToken = $Tokens[$property.ValueEndIndex]
+        $edit = New-TextEdit -Start $valueToken.Start -Length ($endToken.End - $valueToken.Start) -Replacement "`"$managedFontFace`""
+        return [pscustomobject]@{
+            State = "Conflict"
+            Text = Invoke-TextEdits -Text $Text -Edits @($edit)
+        }
+    }
 }
 
 function Invoke-TextEdits {
@@ -1397,6 +1509,14 @@ function Get-WindowsTerminalSettingsUpdate {
             "{"
             "$propertyIndent`"`$schema`": `"https://aka.ms/terminal-profiles-schema`","
             ""
+            "$propertyIndent`"profiles`": {"
+            "$elementIndent`"defaults`": {"
+            "$elementIndent$propertyIndent`"font`": {"
+            "$elementIndent$elementIndent`"face`": `"$managedFontFace`""
+            "$elementIndent$propertyIndent}"
+            "$elementIndent}"
+            "$propertyIndent},"
+            ""
             "$propertyIndent`"actions`":"
             "$propertyIndent["
             $formattedActions
@@ -1426,6 +1546,13 @@ function Get-WindowsTerminalSettingsUpdate {
     $rootObject = Get-JsoncObjectProperties -Tokens $tokens -ObjectStartIndex 0
     if ($rootObject.EndTokenIndex -ne $tokens.Count - 1) {
         throw "Unexpected content follows the root JSON object in $Path."
+    }
+
+    $fontUpdate = Get-ManagedFontUpdate -Text $text -Tokens $tokens -RootObject $rootObject -Path $Path
+    if ($fontUpdate.State -ne "Current") {
+        $text = $fontUpdate.Text
+        $tokens = @(Get-JsoncTokens -Text $text)
+        $rootObject = Get-JsoncObjectProperties -Tokens $tokens -ObjectStartIndex 0
     }
 
     $actionsProperties = @($rootObject.Properties | Where-Object { $_.Name -eq "actions" })
@@ -1485,7 +1612,7 @@ function Get-WindowsTerminalSettingsUpdate {
     )
     $bindingsToNeutralize = [System.Collections.Generic.List[object]]::new()
     $bindingsToAdd = [System.Collections.Generic.List[object]]::new()
-    $hasConflict = $false
+    $hasConflict = $fontUpdate.State -eq "Conflict"
 
     foreach ($managedBinding in $managedBindings) {
         $normalizedChord = Normalize-KeyChord $managedBinding.Chord
@@ -1536,7 +1663,7 @@ function Get-WindowsTerminalSettingsUpdate {
     $state = if ($hasConflict) {
         "Conflict"
     }
-    elseif ($bindingsToAdd.Count -gt 0) {
+    elseif ($bindingsToAdd.Count -gt 0 -or $fontUpdate.State -eq "Missing") {
         "Missing"
     }
     else {
@@ -1547,8 +1674,8 @@ function Get-WindowsTerminalSettingsUpdate {
         return [pscustomobject]@{
             Path = $Path
             State = $state
-            Reason = "The managed keybindings are current."
-            OriginalText = $text
+            Reason = "The managed font and keybindings are current."
+            OriginalText = $file.Text
             Text = $text
             HasBom = $file.HasBom
             Existing = $true
@@ -1557,8 +1684,8 @@ function Get-WindowsTerminalSettingsUpdate {
 
     if ($hasConflict -and -not $Replace -and -not $Check) {
         throw (
-            "Existing Windows Terminal keybindings conflict with the managed Ctrl+V bindings in " +
-            "$Path. Re-run with -Replace to back up the file and replace those bindings."
+            "Existing Windows Terminal settings conflict with the managed font or Ctrl+V bindings in " +
+            "$Path. Re-run with -Replace to back up the file and replace those settings."
         )
     }
 
@@ -1646,12 +1773,12 @@ function Get-WindowsTerminalSettingsUpdate {
         Path = $Path
         State = $state
         Reason = if ($hasConflict) {
-            "One or more explicit keybindings conflict with the managed bindings."
+            "The default font or one or more explicit keybindings conflict with the managed settings."
         }
         else {
-            "One or more managed keybindings are missing."
+            "The default font or one or more managed keybindings are missing."
         }
-        OriginalText = $text
+        OriginalText = $file.Text
         Text = Invoke-TextEdits -Text $text -Edits @($edits)
         HasBom = $file.HasBom
         Existing = $true
@@ -1672,7 +1799,7 @@ foreach ($path in @(Resolve-WindowsTerminalSettingsPath)) {
     }
 
     if (-not $Check -and $changed) {
-        if ($PSCmdlet.ShouldProcess($path, "Configure Windows Terminal multiline paste keybindings")) {
+        if ($PSCmdlet.ShouldProcess($path, "Configure Windows Terminal default font and multiline paste keybindings")) {
             $backupPath = Write-Utf8FileAtomically `
                 -Path $path `
                 -Text $update.Text `

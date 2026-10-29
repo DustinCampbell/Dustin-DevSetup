@@ -14,8 +14,8 @@ backup paths and restored if installing their replacements fails.
 The PowerShell profile loader is always copied because its OneDrive-managed destination must remain
 a regular file. The installer also ensures that the managed Git configuration and identity files
 are included by the global Git configuration, then invokes Set-WindowsTerminalSettings.ps1 to
-configure multiline paste without replacing the user's complete Terminal configuration. Use Check
-for a read-only drift report or WhatIf to preview installation actions.
+configure the default font and multiline paste without replacing the user's complete Terminal
+configuration. Use Check for a read-only drift report or WhatIf to preview installation actions.
 
 .PARAMETER Mode
 Controls how managed files are installed. Link creates symbolic links to the canonical repository
@@ -23,13 +23,13 @@ files and is the default. Copy creates regular files containing the current cano
 
 .PARAMETER Replace
 Allows conflicting destinations to be moved to timestamped backup paths before their replacements
-are installed. It also allows conflicting Windows Terminal keybindings to be replaced after the
-user-owned settings file is backed up. Existing configuration is never replaced without this
-switch.
+are installed. It also allows the conflicting Windows Terminal font and keybindings to be replaced
+after the user-owned settings file is backed up. Existing configuration is never replaced without
+this switch.
 
 .PARAMETER Check
 Reports the state of every file mapping, required global Git include, and managed Windows Terminal
-keybinding without making changes. The script exits with code 1 when any item is missing or
+setting without making changes. The script exits with code 1 when any item is missing or
 conflicting.
 
 .EXAMPLE
