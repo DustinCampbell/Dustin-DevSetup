@@ -112,6 +112,39 @@ The scripts never replace an existing file by default. Use the check or dry-run 
 opt into replacement. Replaced files are backed up beside their original locations with a
 timestamp.
 
+### Personal instructions
+
+The default installation links both agents to complete, versioned files. Pulling a change updates
+both links immediately. Start new sessions to load the new text. Copy mode requires copying again.
+
+| Edit this source | Used by |
+| --- | --- |
+| `dotfiles/shared/communication.md` | Both agents, Communication (ADHD) only |
+| `dotfiles/copilot/personal.md` | Copilot only |
+| `dotfiles/codex/personal.md` | Codex only |
+
+After an explicit instruction change, agents follow [AGENTS.md](AGENTS.md) to regenerate and
+verify the files. For manual edits run the same commands from the checkout.
+
+macOS and Linux:
+
+```bash
+bash scripts/sync-instructions.sh
+bash scripts/sync-instructions.sh --check
+```
+
+Windows (PowerShell 7 and Git for Windows):
+
+```powershell
+./scripts/Sync-Instructions.ps1
+./scripts/Sync-Instructions.ps1 -Check
+```
+
+The generator writes only `dotfiles/copilot/copilot-instructions.md` and
+`dotfiles/codex/AGENTS.md`. Do not edit those files directly, including through their home
+directory links. Commit the generated files with the sources. The read-only check fails if either
+output differs from the sources. No sync command runs at login or after a pull.
+
 ### Dotfiles only on Windows
 
 Run the installer from PowerShell 7:
@@ -125,6 +158,7 @@ pwsh -NoProfile -File .\scripts\Install-Dotfiles.ps1 -Replace
 The default mode creates symbolic links for:
 
 - `~\.copilot\copilot-instructions.md`
+- `~\.codex\AGENTS.md`
 - `~\.config\devsetup\Initialize-VS.ps1`
 - `~\.config\devsetup\Stop-BuildProcesses.ps1`
 - `~\.config\devsetup\gitconfig`
@@ -191,6 +225,7 @@ bash scripts/install-dotfiles.sh --replace
 The default mode creates symbolic links for:
 
 - `~/.copilot/copilot-instructions.md`
+- `~/.codex/AGENTS.md`
 - `~/.config/devsetup/gitconfig`
 - `~/.config/devsetup/identity.gitconfig`
 - `~/.config/starship.toml`
@@ -212,6 +247,7 @@ bash scripts/install-dotfiles.sh --replace
 The default mode creates symbolic links for:
 
 - `~/.copilot/copilot-instructions.md`
+- `~/.codex/AGENTS.md`
 - `~/.config/devsetup/bashrc`
 - `~/.config/devsetup/gitconfig`
 - `~/.config/devsetup/identity.gitconfig`
@@ -230,7 +266,7 @@ Keep machine-specific or sensitive configuration outside the repository:
 - The Zsh configuration loads `~/.zshrc.local` when present.
 
 Do not store credentials, tokens, Copilot session state, or other secrets under `dotfiles`. After
-changing `copilot-instructions.md`, resume or start a Copilot session to reload it; `/instructions`
+regenerating Copilot instructions, resume or start a Copilot session to reload it; `/instructions`
 shows the files loaded by the current session.
 
 ## PowerShell functions

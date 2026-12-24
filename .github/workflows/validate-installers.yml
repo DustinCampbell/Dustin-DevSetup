@@ -36,3 +36,18 @@ jobs:
               $issues | Format-Table -AutoSize
               exit 1
           }
+
+  instructions:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check tracked instruction files
+        if: runner.os != 'Windows'
+        run: bash scripts/sync-instructions.sh --check
+      - name: Check tracked instruction files on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/Sync-Instructions.ps1 -Check

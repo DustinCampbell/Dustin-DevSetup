@@ -77,6 +77,10 @@ names=("Copilot instructions")
 sources=("$repository_root/dotfiles/copilot/copilot-instructions.md")
 destinations=("$HOME/.copilot/copilot-instructions.md")
 
+names+=("Codex instructions")
+sources+=("$repository_root/dotfiles/codex/AGENTS.md")
+destinations+=("$HOME/.codex/AGENTS.md")
+
 names+=("Git configuration")
 sources+=("$repository_root/dotfiles/git/gitconfig")
 destinations+=("$HOME/.config/devsetup/gitconfig")

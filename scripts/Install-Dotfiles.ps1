@@ -84,6 +84,12 @@ $mappings = @(
         Mode = $Mode
     },
     [pscustomobject]@{
+        Name = "Codex instructions"
+        Source = Join-Path $repositoryRoot "dotfiles\codex\AGENTS.md"
+        Destination = Join-Path $HOME ".codex\AGENTS.md"
+        Mode = $Mode
+    },
+    [pscustomobject]@{
         Name = "Git configuration"
         Source = Join-Path $repositoryRoot "dotfiles\git\gitconfig"
         Destination = Join-Path $HOME ".config\devsetup\gitconfig"

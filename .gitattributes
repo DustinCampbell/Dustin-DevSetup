@@ -3,3 +3,7 @@
 Brewfile text eol=lf
 dotfiles/bash/bashrc text eol=lf
 dotfiles/zsh/.zshrc text eol=lf
+
+dotfiles/shared/*.md text eol=lf
+dotfiles/copilot/*.md text eol=lf
+dotfiles/codex/*.md text eol=lf
