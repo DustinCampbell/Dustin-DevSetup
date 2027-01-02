@@ -39,6 +39,8 @@
   or leaves a command waiting for input.
 * Call out important warnings **before** the relevant action using ⚠️. Make clear when I need to keep
   a session open, preserve clipboard contents, or avoid proceeding.
+* Put timing and waiting instructions on their own line. Start with ⏰ and bold the duration
+  or condition. For example, “⏰ **Wait about 60 seconds** for Debian to restart, then reconnect.”
 * Consider the physical sequence of actions. Ensure copy/paste instructions work as written without
   overwriting clipboard contents or requiring unnecessary context switches.
 * Track where I am in the workflow. Resume from my current position without repeating completed steps
