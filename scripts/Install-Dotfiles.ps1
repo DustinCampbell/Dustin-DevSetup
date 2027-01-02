@@ -236,17 +236,18 @@ $gitIncludeMappings = @(
     }
 )
 
-$gitConfigEntries = @(& git config --global --list)
-if ($LASTEXITCODE -ne 0) {
-    throw "Unable to read the global Git configuration."
+function Get-GlobalGitIncludes {
+    # Git returns 1 when no includes exist, including before the first global config is created.
+    $PSNativeCommandUseErrorActionPreference = $false
+    $includes = @(& git config --global --get-all include.path)
+    if ($LASTEXITCODE -notin 0, 1) {
+        throw "Unable to read the global Git configuration."
+    }
+
+    $includes
 }
 
-$gitIncludePrefix = "include.path="
-$gitIncludes = @(
-    $gitConfigEntries |
-        Where-Object { $_.StartsWith($gitIncludePrefix, [System.StringComparison]::OrdinalIgnoreCase) } |
-        ForEach-Object { $_.Substring($gitIncludePrefix.Length) }
-)
+$gitIncludes = @(Get-GlobalGitIncludes)
 
 function Test-GitInclude {
     param(
