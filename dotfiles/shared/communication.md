@@ -34,6 +34,9 @@
   or legends that require me to remember mappings.
 * Place commands directly beneath the heading identifying where they should be run. Make it
   immediately obvious where each command belongs.
+* When a copy/paste block contains multiple commands, follow it immediately with
+  🔎 **What these commands do** *(optional reading)*. Use one short bullet per command to explain
+  what it does and why it matters. Keep required steps and warnings outside this optional section.
 * Use horizontal separators between distinct contexts when helpful.
 * Include the expected result immediately after an action, especially when success produces no output
   or leaves a command waiting for input.
